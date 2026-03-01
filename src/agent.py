@@ -10,9 +10,7 @@ Cloud-primary is the default. It:
   1. Runs BrowserUse with Gemini Flash (fast, strong vision, free tier)
   2. Falls back to local DOM-only agent if cloud is unavailable
   3. Opens Chrome with demo panel so you always watch the agent navigate
-
-The local-only mode is available for offline use or when you don't want
-to use any API. It uses the text model with DOM extraction.
+  4. Auto-handles cookie banners via built-in browser extensions
 """
 import asyncio
 import logging
@@ -45,6 +43,8 @@ def _make_profile(cfg: dict):
         headless=headless,
         demo_mode=demo_mode,
         record_video_dir=record_video_dir,
+        # Auto-dismiss cookie banners + block ads + clean URLs
+        enable_default_extensions=True,
     )
 
 
@@ -54,8 +54,8 @@ def _make_profile(cfg: dict):
 
 async def _run_cloud(task: str, cfg: dict) -> str:
     """
-    Run BrowserUse with Gemini Flash. Fast, strong vision, free tier.
-    Requires GOOGLE_API_KEY in .env.
+    Run BrowserUse with Gemini Flash via BrowserUse's native Google adapter.
+    Fast, strong vision, free tier. Requires GOOGLE_API_KEY in .env.
     """
     api_key = os.environ.get("GOOGLE_API_KEY")
     if not api_key:
@@ -65,13 +65,13 @@ async def _run_cloud(task: str, cfg: dict) -> str:
     cloud_cfg = cfg.get("cloud", {})
 
     try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
+        from browser_use.llm.google.chat import ChatGoogle
         from browser_use import Agent
 
         model_name = cloud_cfg.get("model", "gemini-2.0-flash")
-        llm = ChatGoogleGenerativeAI(
+        llm = ChatGoogle(
             model=model_name,
-            google_api_key=api_key,
+            api_key=api_key,
             temperature=0.0,
         )
 
@@ -93,8 +93,8 @@ async def _run_cloud(task: str, cfg: dict) -> str:
         result = history.final_result()
         return result if result else ""
 
-    except ImportError:
-        logger.warning("langchain-google-genai not installed — run: pip install langchain-google-genai")
+    except ImportError as e:
+        logger.warning(f"Google dependencies not available: {e}")
         return ""
     except Exception as e:
         logger.error(f"Cloud agent failed: {e}")
