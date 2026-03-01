@@ -91,9 +91,9 @@ def cli():
 )
 @click.option(
     "--strategy",
-    type=click.Choice(["dom_first", "vision", "dom_only"], case_sensitive=False),
+    type=click.Choice(["cloud", "local", "vision"], case_sensitive=False),
     default=None,
-    help="Override browser strategy for this run (default: from config.yaml).",
+    help="Override browser strategy: cloud (Gemini), local (offline), vision (local vision).",
 )
 def run(task, dry_run, strategy):
     """Run the briefing agent immediately (one-shot)."""
@@ -126,7 +126,7 @@ def run(task, dry_run, strategy):
             _gc().setdefault("browser", {})["strategy"] = strategy
 
         browser_cfg = _gc().get("browser", {})
-        strat = browser_cfg.get("strategy", "dom_first")
+        strat = browser_cfg.get("strategy", "cloud")
         click.echo(f"Browser task: {goal!r}")
         click.echo(f"   Strategy: {strat}")
         click.echo(f"   (Browser window will open so you can watch the agent)\n")

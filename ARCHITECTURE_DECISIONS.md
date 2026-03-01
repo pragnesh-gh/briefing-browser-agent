@@ -270,6 +270,69 @@ Provide `scripts/start_ollama.ps1` with environment variables that reduce VRAM u
 
 ---
 
+## Decision 9: Cloud-Primary Strategy (Gemini Flash)
+
+**Date:** 2026-03-01
+**Status:** Implemented (replaces DOM-first as default)
+
+### Context
+
+After testing the DOM-first strategy on an RTX 3050 Ti (4GB VRAM), we discovered:
+
+- `qwen3:4b` takes **75 seconds per LLM call** — far too slow for interactive use
+- The model frequently fails to produce valid JSON output for BrowserUse actions
+- With only 4GB VRAM, model weights (~2.5GB) + KV cache (~1GB) + OS/display (~0.5GB) maxes out VRAM, causing CPU offloading
+- Qwen3's built-in thinking mode (`<think>` tokens) adds massive overhead even when BrowserUse's `use_thinking` is disabled
+- A 7B model physically cannot fit in 4GB VRAM
+
+### Decision
+
+Make **Gemini 2.0 Flash** (cloud) the **primary** browser model, with local as a fallback for offline use.
+
+New strategy order:
+1. **Cloud (Gemini Flash)** — fast (~2-5s/step), strong vision, free tier (1000 req/day)
+2. **Local DOM fallback** — offline mode when cloud is unavailable
+
+### Why Gemini Flash
+
+| Factor | Gemini Flash | Local qwen3:4b |
+|---|---|---|
+| Speed per step | ~2-5 seconds | ~60-75 seconds |
+| Vision quality | Excellent | N/A (text only) |
+| JSON reliability | Very high | Frequent failures |
+| Cost | Free (1000 req/day) | Free (VRAM only) |
+| VRAM usage | 0 | ~3.5GB |
+| Requires internet | Yes | No |
+
+### Free tier providers explored
+
+| Provider | Free limits | Vision? |
+|---|---|---|
+| Google Gemini | 1000 req/day | Yes (strong) |
+| OpenRouter | 50 req/day | Yes (various) |
+| Groq | Rate-limited | Yes (Llama Vision) |
+| Cerebras | Rate-limited | Limited |
+
+Google Gemini was chosen for: largest free tier, strongest vision, best JSON output.
+
+### Strategy modes (updated)
+
+| Mode | When | What happens |
+|---|---|---|
+| `cloud` (new default) | Normal use | Gemini Flash -> local DOM fallback |
+| `local` | Offline/no API | Quick-extract -> DOM-only -> local vision |
+| `vision` | Legacy/testing | Local vision model only |
+
+### Consequences
+
+- Browser tasks now complete in 20-40 seconds (was 3+ minutes and failing)
+- Free tier covers all normal use (daily briefing + testing)
+- Local models still used for news summarisation (no API needed for that)
+- `--strategy local` available for offline use
+- Slight internet dependency for browser tasks (acceptable trade-off)
+
+---
+
 ## Summary Timeline
 
 | Date | Decision | Impact |
@@ -279,6 +342,7 @@ Provide `scripts/start_ollama.ps1` with environment variables that reduce VRAM u
 | 2026-02-28 | Text model for DOM nav | Reuses existing model, halves inference time |
 | 2026-02-28 | Timeout 120s -> 180s | Fewer false timeouts on legitimate tasks |
 | 2026-02-28 | Gemini Flash cloud fallback | Escape hatch for complex visual tasks |
-| 2026-02-28 | Single model hot in VRAM | Stable 8GB GPU operation |
+| 2026-02-28 | Single model hot in VRAM | Stable 4GB GPU operation |
 | 2026-02-28 | 3-level strategy config | Flexible without code changes |
 | 2026-02-28 | VRAM-optimised Ollama | ~40-50% VRAM savings |
+| 2026-03-01 | Cloud-primary strategy | 75s/step -> 2-5s/step, reliable JSON, free |

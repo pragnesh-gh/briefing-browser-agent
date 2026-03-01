@@ -22,5 +22,5 @@ langchain-core>=0.3.0
 browser-use>=0.12.0
 playwright>=1.40.0
 
-# Cloud vision fallback (optional — only needed if browser.cloud_fallback.enabled: true)
-# langchain-google-genai>=2.0.0
+# Cloud browser agent (Gemini Flash — default strategy)
+langchain-google-genai>=2.0.0

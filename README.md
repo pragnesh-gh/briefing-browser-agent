@@ -131,7 +131,7 @@ Runs the full pipeline: fetch currency -> fetch news -> summarise -> format -> s
 |---|---|
 | `--dry-run` | Prints the formatted briefing to console. Skips Telegram send and file saving. |
 | `--task <name>` | Run only one part of the pipeline (see task options below). |
-| `--strategy <name>` | Override browser strategy: `dom_first`, `vision`, `dom_only`. |
+| `--strategy <name>` | Override browser strategy: `cloud`, `local`, `vision`. |
 
 #### `--task` options
 
@@ -154,13 +154,13 @@ python cli.py run --task currency
 # See today's news headlines (no LLM)
 python cli.py run --task news
 
-# Browser agent (uses smart DOM-first strategy by default)
+# Browser agent (uses Gemini Flash by default)
 python cli.py run --task "browser:search for latest AI news videos and give me YouTube links"
 python cli.py run --task "browser:go to reuters.com and return the top headline"
 python cli.py run --task "browser:check what the weather is like in Mumbai today"
 
 # Force a specific strategy for this run
-python cli.py run --task "browser:find AI demo videos" --strategy dom_only
+python cli.py run --task "browser:find AI demo videos" --strategy local
 python cli.py run --task "browser:find AI demo videos" --strategy vision
 ```
 
@@ -212,9 +212,9 @@ Articles  : 6
 
 ---
 
-## Browser Agent -- Smart Navigation Strategy
+## Browser Agent -- Cloud-Primary Strategy
 
-The browser agent uses a tiered strategy called **DOM-first** to maximise reliability and speed while minimising VRAM usage.
+The browser agent uses **Gemini Flash** (cloud) as the primary model for browser tasks. It's fast (~2-5s per step), has strong vision, and the free tier covers all normal use.
 
 ### How it works
 
@@ -222,19 +222,11 @@ The browser agent uses a tiered strategy called **DOM-first** to maximise reliab
 Task arrives
     |
     v
-[1] Quick-extract (Playwright selectors)
-    |-- Match? -> Return instantly (no LLM, no VRAM)
-    |-- No match? -> continue
-    v
-[2] DOM-only agent (text model: qwen3:4b)
+[1] Gemini Flash (cloud, vision enabled)
     |-- Success? -> Return result
-    |-- Fail/timeout? -> continue
+    |-- Fail/unavailable? -> continue
     v
-[3] Vision agent (vision model: qwen3-vl:4b)
-    |-- Success? -> Return result
-    |-- Fail/timeout? -> continue
-    v
-[4] Cloud fallback (optional: Gemini Flash)
+[2] Local DOM-only agent (qwen3:4b, offline fallback)
     |-- Success? -> Return result
     '-- Fail? -> "All strategies exhausted"
 ```
@@ -243,19 +235,9 @@ Task arrives
 
 | Mode | When to use | What happens |
 |---|---|---|
-| `dom_first` (default) | Most tasks | Tries all 4 tiers in order. Best reliability. |
-| `dom_only` | Simple extraction tasks | Only tiers 1-2. Fastest, lowest VRAM. |
-| `vision` | Visual/image-heavy pages | Only tier 3. Uses vision model directly. |
-
-### Quick-extract patterns
-
-The quick-extract layer recognises these task patterns and uses Playwright selectors (no LLM):
-
-| Pattern | Example task |
-|---|---|
-| Video search | "search for BrowserUse demo videos" |
-| Google search | "search for latest AI news and return top 3 results" |
-| Headline extraction | "go to reuters.com and return the top headline" |
+| `cloud` (default) | Normal use | Gemini Flash -> local DOM fallback |
+| `local` | Offline / no API key | Quick-extract -> DOM-only -> local vision |
+| `vision` | Legacy / testing | Local vision model only |
 
 ### Watching it work
 
@@ -264,7 +246,7 @@ When you run any `browser:` task:
 1. **A real Chromium window opens** (`headless: false`) -- you see every page, click, and scroll.
 2. **A demo panel appears on the right side** (`demo_mode: true`) -- a live log streams inside the browser.
 3. **Optional video recording** (`record_video: true`) -- saves an `.mp4` to `results/recordings/`.
-4. **Console shows the strategy** -- you see which tier succeeded.
+4. **Console shows the strategy** -- you see which model is driving.
 
 ---
 
@@ -274,21 +256,18 @@ All behaviour is controlled here -- no need to touch source code.
 
 ```yaml
 ollama:
-  text_model: qwen3:4b          # LLM for news, formatting, and DOM-based navigation
-  vision_model: qwen3-vl:4b     # LLM for visual fallback (only used when DOM fails)
+  text_model: qwen3:4b          # LLM for news summarisation and briefing formatting
   num_ctx: 4096
   base_url: http://localhost:11434
 
 browser:
-  strategy: dom_first    # dom_first | vision | dom_only
+  strategy: cloud          # cloud | local | vision
   headless: false
   demo_mode: true
-  record_video: false
-  task_timeout: 180      # seconds (bumped from 120 for multi-step tasks)
+  task_timeout: 180
 
-  cloud_fallback:
-    enabled: false       # set true + add GOOGLE_API_KEY to .env
-    model: gemini-2.0-flash
+  cloud:
+    model: gemini-2.0-flash    # fast, free tier (1000 req/day)
     timeout: 240
 ```
 
@@ -296,11 +275,9 @@ See `config.yaml` for the full reference with all options documented.
 
 ---
 
-## Cloud Vision Fallback (Optional)
+## Cloud Setup (Gemini Flash)
 
-For tasks that need strong visual understanding (complex layouts, CAPTCHAs, image-heavy pages), you can enable a cloud vision fallback:
-
-1. Get a Google API key from [Google AI Studio](https://aistudio.google.com/)
+1. Get a free API key from [Google AI Studio](https://aistudio.google.com/) (no credit card)
 2. Add to `.env`:
    ```
    GOOGLE_API_KEY=your_key_here
@@ -309,14 +286,17 @@ For tasks that need strong visual understanding (complex layouts, CAPTCHAs, imag
    ```bash
    pip install langchain-google-genai
    ```
-4. Enable in `config.yaml`:
-   ```yaml
-   browser:
-     cloud_fallback:
-       enabled: true
-   ```
 
-The cloud fallback only triggers when all local strategies fail. It costs fractions of a cent per task.
+Free tier: 1,000 requests/day. Each browser task uses ~5-10 requests. That's **100+ tasks/day for free**.
+
+### Other free vision API providers
+
+| Provider | Free tier | Vision? | Notes |
+|---|---|---|---|
+| Google Gemini | 1000 req/day | Strong | Best free tier, used by default |
+| OpenRouter | 50 req/day | Various | Good for trying different models |
+| Groq | Rate-limited | Llama Vision | Ultra-fast inference |
+| Cerebras | Rate-limited | Limited | Experimental |
 
 ---
 
@@ -352,11 +332,11 @@ news:
 
 | Model | Type | Used for |
 |---|---|---|
-| `qwen3:4b` | Text | News summarisation, briefing formatting, DOM-based browser navigation |
-| `qwen3-vl:4b` | Vision + Text | Browser agent visual fallback (only when DOM mode fails) |
-| `gemini-2.0-flash` | Cloud Vision | Optional cloud fallback for complex visual tasks |
+| `gemini-2.0-flash` | Cloud Vision | Browser agent (primary) -- fast, strong, free tier |
+| `qwen3:4b` | Local Text | News summarisation, briefing formatting, local DOM fallback |
+| `qwen3-vl:4b` | Local Vision | Legacy/offline fallback only |
 
-The first two run locally via Ollama. No API keys required for normal operation.
+`gemini-2.0-flash` requires a free Google API key. `qwen3:4b` runs locally via Ollama (no API key needed).
 
 ---
 
