@@ -1,0 +1,62 @@
+ollama:
+  text_model: qwen3:4b          # news summarisation, briefing formatting, DOM-based navigation
+  vision_model: qwen3-vl:4b     # browser agent visual navigation (fallback only in dom_first mode)
+  num_ctx: 4096                 # context window — biggest single VRAM driver after model weights
+  base_url: http://localhost:11434
+
+telegram:
+  token_env: TELEGRAM_BOT_TOKEN
+  chat_id_env: TELEGRAM_CHAT_ID
+
+schedule:
+  time: "07:00"
+  timezone: Asia/Kolkata
+
+currency:
+  base: EUR
+  target: INR
+
+news:
+  max_per_source: 3
+  sources:
+    - name: TechCrunch AI
+      url: https://techcrunch.com/category/artificial-intelligence/feed/
+    - name: The Verge AI
+      url: https://www.theverge.com/ai-artificial-intelligence/rss/index.xml
+    - name: VentureBeat AI
+      url: https://venturebeat.com/category/ai/feed/
+
+browser:
+  # --- Navigation strategy ---
+  # "dom_first" (recommended) → quick-extract → DOM-only agent → vision fallback → cloud fallback
+  # "vision"                  → always use vision model (original behaviour, slow)
+  # "dom_only"                → never use vision, DOM extraction only (fastest, may miss visual pages)
+  strategy: dom_first
+
+  # --- Visibility ---
+  headless: false       # false = real Chromium window opens so you can watch
+  demo_mode: true       # live action log panel inside the browser window (requires headless: false)
+  record_video: false   # true = saves mp4 of every session to results/recordings/
+  task_timeout: 180     # seconds before a browser task is force-stopped (bumped from 120)
+
+  # --- LLM loading (passed to Ollama via ollama_options) ---
+  num_gpu: ~            # null = let Ollama auto-detect how many layers fit in VRAM
+  num_batch: 128        # prompt batch size — smaller saves VRAM, larger is faster
+  low_vram: true        # disables VRAM scratch buffer — saves memory at slight speed cost
+  temperature: 0.0      # deterministic — critical for reliable JSON action output
+
+  # --- Agent behaviour ---
+  use_thinking: false           # disable chain-of-thought — saves tokens, speeds up steps
+  use_judge: false              # disable judge step — saves one extra LLM call per step
+  enable_planning: false        # disable planning — saves tokens for straightforward tasks
+  max_actions_per_step: 3       # fewer actions = shorter responses = less context growth
+  max_failures: 3               # stop after N consecutive failures
+  screenshot_width: 800         # smaller screenshots = fewer vision tokens (used when vision kicks in)
+  screenshot_height: 600
+
+  # --- Cloud vision fallback (optional) ---
+  # Requires GOOGLE_API_KEY in .env and `pip install langchain-google-genai`
+  cloud_fallback:
+    enabled: false              # set to true to enable cloud fallback after local vision fails
+    model: gemini-2.0-flash     # cheap, fast, strong vision — good fallback
+    timeout: 240                # cloud models are faster per-step but may need more steps
