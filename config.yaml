@@ -33,6 +33,11 @@ browser:
   # "dom_only"                → never use vision, DOM extraction only (fastest, may miss visual pages)
   strategy: dom_first
 
+  # Skip the quick-extract shortcut and always use the full BrowserUse agent
+  # with the visual Chrome window + demo panel. Set to true if you want to
+  # always watch the agent navigate step by step.
+  skip_quick_extract: true
+
   # --- Visibility ---
   headless: false       # false = real Chromium window opens so you can watch
   demo_mode: true       # live action log panel inside the browser window (requires headless: false)

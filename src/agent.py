@@ -145,7 +145,8 @@ async def _run_cloud_vision(task: str, cfg: dict) -> str | None:
         )
 
         headless = cfg.get("headless", False)
-        profile = BrowserProfile(headless=headless, demo_mode=False)
+        demo_mode = cfg.get("demo_mode", True) and not headless
+        profile = BrowserProfile(headless=headless, demo_mode=demo_mode)
         timeout_s = float(cloud_cfg.get("timeout", 240))
 
         logger.info(f"Browser task [cloud:{model_name}]: {task!r}")
@@ -185,7 +186,9 @@ async def _run(task: str, cfg: dict) -> str:
     strategy = cfg.get("strategy", "dom_first")
 
     # --- Step 1: Quick extract (Playwright selectors, no LLM) ---
-    if strategy in ("dom_first", "dom_only"):
+    # Skipped when skip_quick_extract is true — so you always get the
+    # visual Chrome window + demo panel experience.
+    if strategy in ("dom_first", "dom_only") and not cfg.get("skip_quick_extract", False):
         try:
             result = await _try_quick_extract(task, cfg)
             if result:
