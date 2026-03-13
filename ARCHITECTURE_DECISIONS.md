@@ -2,6 +2,13 @@
 
 This document records the key system design choices made in the Daily Briefing Agent project, the reasoning behind each, and the alternatives that were considered.
 
+Current implementation note:
+
+- This file is partly historical. Some early sections describe older strategy names and earlier rollout stages.
+- The current code uses browser strategies `cloud`, `grok`, `local`, and `vision`.
+- For the current file-by-file system view, read `intro_project.md`.
+- For the simplest pipeline explanation, read `first_principles_pipeline.md`.
+
 ---
 
 ## Decision 1: DOM-First Strategy Over Vision-First
@@ -79,6 +86,7 @@ Add `src/extractors.py` with pattern-matched Playwright extractors that bypass t
 - Zero VRAM usage for these tasks
 - Pattern matching may miss edge cases (handled by falling through to tier 2)
 - New patterns can be added by extending `_PATTERNS` dict and writing an extractor function
+- Current implementation note: the feature still exists, but `config.yaml` currently sets `skip_quick_extract: true`, so quick-extract is disabled by default unless explicitly turned on.
 
 ---
 
@@ -150,7 +158,7 @@ Increase the default timeout to **180 seconds**. The cloud fallback gets 240s si
 ## Decision 5: Optional Cloud Vision Fallback (Gemini Flash)
 
 **Date:** 2026-02-28
-**Status:** Implemented (disabled by default)
+**Status:** Historical stage, later superseded by Decision 9
 
 ### Context
 
@@ -159,6 +167,12 @@ Some tasks genuinely need strong visual understanding that a 4B local model can'
 ### Decision
 
 Add **Gemini 2.0 Flash** as an optional tier-4 fallback. Disabled by default. Requires `GOOGLE_API_KEY` in `.env` and `browser.cloud_fallback.enabled: true` in config.
+
+Current implementation note:
+
+- This was an intermediate design stage.
+- The current code no longer uses a separate `browser.cloud_fallback.enabled` switch.
+- Cloud browser execution later became the default path and is described in Decision 9.
 
 ### Why Gemini Flash
 
@@ -230,13 +244,18 @@ Different tasks have different needs. A user might want to force vision mode for
 
 Strategy is configurable at three levels (highest priority wins):
 
-1. **CLI flag:** `--strategy dom_only` (per-run override)
-2. **config.yaml:** `browser.strategy: dom_first` (persistent default)
-3. **Code default:** `dom_first` (if nothing is configured)
+1. **CLI flag:** `--strategy ...` (per-run override)
+2. **config.yaml:** `browser.strategy: ...` (persistent default)
+3. **Code default:** use the configured strategy if nothing is overridden
+
+Current implementation note:
+
+- Older names like `dom_only` and `dom_first` reflect an earlier design iteration.
+- The current CLI and config use: `cloud`, `grok`, `local`, and `vision`.
 
 ### Consequences
 
-- Default works well for most users (dom_first)
+- Default works well for most users once the configured strategy matches the hardware and API setup
 - Power users can tune per-task via CLI
 - No code changes needed to switch strategy
 
@@ -287,7 +306,11 @@ After testing the DOM-first strategy on an RTX 3050 Ti (4GB VRAM), we discovered
 
 ### Decision
 
-Make **Gemini 2.0 Flash** (cloud) the **primary** browser model, with local as a fallback for offline use.
+Make **Gemini Flash** (cloud) the **primary** browser model, with local as a fallback for offline use.
+
+Current implementation note:
+
+- The current `config.yaml` uses `gemini-2.5-flash`.
 
 New strategy order:
 1. **Cloud (Gemini Flash)** — fast (~2-5s/step), strong vision, free tier (1000 req/day)
@@ -320,6 +343,7 @@ Google Gemini was chosen for: largest free tier, strongest vision, best JSON out
 | Mode | When | What happens |
 |---|---|---|
 | `cloud` (new default) | Normal use | Gemini Flash -> local DOM fallback |
+| `grok` | Alternate cloud provider | Grok -> local DOM fallback |
 | `local` | Offline/no API | Quick-extract -> DOM-only -> local vision |
 | `vision` | Legacy/testing | Local vision model only |
 
@@ -330,6 +354,52 @@ Google Gemini was chosen for: largest free tier, strongest vision, best JSON out
 - Local models still used for news summarisation (no API needed for that)
 - `--strategy local` available for offline use
 - Slight internet dependency for browser tasks (acceptable trade-off)
+
+---
+
+## Decision 10: xAI Grok as Alternative Cloud Provider
+
+**Date:** 2026-03-01
+**Status:** Implemented
+
+### Context
+
+Gemini 2.5 Flash free tier has tight limits: 5 RPM, 20 RPD. A single browser task using ~5-10 API calls means only 2-4 tasks per day. The 5 RPM limit also causes mid-task failures when the agent makes rapid successive calls. We needed a more generous alternative.
+
+### Decision
+
+Add **xAI Grok** as a second cloud provider, selectable via `strategy: grok` in config.yaml.
+
+### Why Grok
+
+| Factor | Gemini 2.5 Flash | xAI Grok |
+|---|---|---|
+| Free credits | 20 req/day, 5 RPM | $25 on signup (30 days) |
+| Ongoing free | None (pay after free tier) | $150/mo with data sharing |
+| Vision | Yes | Yes (grok-4-1-fast models) |
+| API format | Google native | OpenAI-compatible |
+| Cost per 1M tokens | N/A (free tier) | $0.20 input, $0.50 output |
+| Context window | 1M tokens | 2M tokens |
+
+### Implementation
+
+Uses BrowserUse's built-in `ChatOpenAILike` adapter (OpenAI-compatible wrapper) pointed at `https://api.x.ai/v1`. No new dependencies required — the `openai` package is already a dependency of `browser-use`.
+
+### Alternatives Considered
+
+| Alternative | Why not chosen |
+|---|---|
+| OpenRouter | Only 50 req/day free, less predictable routing |
+| Groq | Vision support limited, strict rate limits |
+| Cerebras | Limited model selection, experimental |
+| Increase Gemini to paid tier | Adds billing complexity, Grok gives more value |
+
+### Consequences
+
+- Users can switch between Gemini and Grok with a one-line config change
+- Grok's $25 credit covers weeks of heavy browser automation use
+- OpenAI-compatible API means any future provider can be added the same way
+- Two independent cloud providers means better resilience
 
 ---
 
@@ -346,3 +416,4 @@ Google Gemini was chosen for: largest free tier, strongest vision, best JSON out
 | 2026-02-28 | 3-level strategy config | Flexible without code changes |
 | 2026-02-28 | VRAM-optimised Ollama | ~40-50% VRAM savings |
 | 2026-03-01 | Cloud-primary strategy | 75s/step -> 2-5s/step, reliable JSON, free |
+| 2026-03-01 | xAI Grok alt provider | More generous quota, OpenAI-compatible |

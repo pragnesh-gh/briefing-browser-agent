@@ -91,9 +91,9 @@ def cli():
 )
 @click.option(
     "--strategy",
-    type=click.Choice(["cloud", "local", "vision"], case_sensitive=False),
+    type=click.Choice(["cloud", "grok", "local", "vision"], case_sensitive=False),
     default=None,
-    help="Override browser strategy: cloud (Gemini), local (offline), vision (local vision).",
+    help="Override browser strategy: cloud (Gemini), grok (xAI), local (offline), vision (local vision).",
 )
 def run(task, dry_run, strategy):
     """Run the briefing agent immediately (one-shot)."""

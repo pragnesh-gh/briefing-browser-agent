@@ -29,6 +29,7 @@ news:
 browser:
   # --- Navigation strategy ---
   # "cloud"  (default)  → Gemini Flash with vision (primary) → local DOM fallback
+  # "grok"              → xAI Grok with vision ($25 free credits) → local DOM fallback
   # "local"             → local models only (offline: quick-extract → DOM → vision)
   # "vision"            → local vision model only (original behaviour)
   strategy: cloud
@@ -58,8 +59,15 @@ browser:
   screenshot_width: 800         # smaller screenshots = fewer vision tokens
   screenshot_height: 600
 
-  # --- Cloud model (Gemini Flash — primary strategy) ---
-  # Requires GOOGLE_API_KEY in .env and `pip install langchain-google-genai`
+  # --- Cloud model (Gemini Flash) ---
+  # Requires GOOGLE_API_KEY in .env
   cloud:
-    model: gemini-2.0-flash     # fast, strong vision, generous free tier (1000 req/day)
+    model: gemini-2.5-flash     # fast, strong vision, free tier (5 RPM, 20 RPD)
     timeout: 240                # cloud is fast per-step, generous timeout for complex tasks
+
+  # --- Grok model (xAI) ---
+  # Requires XAI_API_KEY in .env (get from console.x.ai, $25 free credits on signup)
+  grok:
+    model: grok-4-1-fast-reasoning   # vision-capable, $0.20/1M input tokens, 2M context
+    use_vision: true                 # Grok supports image input
+    timeout: 240

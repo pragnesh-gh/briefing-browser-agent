@@ -3,6 +3,7 @@ BrowserUse agent — Phase 6 with cloud-primary strategy.
 
 Navigation strategy (controlled via config.yaml → browser section):
   strategy: "cloud"      → Gemini Flash (primary), local DOM fallback (default)
+  strategy: "grok"       → xAI Grok (primary), local DOM fallback
   strategy: "local"      → local models only (offline mode, no API needed)
   strategy: "vision"     → local vision model only (original behaviour)
 
@@ -102,6 +103,60 @@ async def _run_cloud(task: str, cfg: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Grok agent (xAI — OpenAI-compatible)
+# ---------------------------------------------------------------------------
+
+async def _run_grok(task: str, cfg: dict) -> str:
+    """
+    Run BrowserUse with xAI Grok via OpenAI-compatible API.
+    $25 free credits on signup, vision support. Requires XAI_API_KEY in .env.
+    """
+    api_key = os.environ.get("XAI_API_KEY")
+    if not api_key:
+        logger.warning("XAI_API_KEY not set — cannot use grok strategy")
+        return ""
+
+    grok_cfg = cfg.get("grok", {})
+
+    try:
+        from browser_use.llm.openai.like import ChatOpenAILike
+        from browser_use import Agent
+
+        model_name = grok_cfg.get("model", "grok-4-1-fast-reasoning")
+        llm = ChatOpenAILike(
+            model=model_name,
+            api_key=api_key,
+            base_url="https://api.x.ai/v1",
+            temperature=0.0,
+        )
+
+        profile = _make_profile(cfg)
+        timeout_s = float(grok_cfg.get("timeout", 240))
+
+        logger.info(f"Browser task [grok:{model_name}]: {task!r}")
+
+        agent = Agent(
+            task=task,
+            llm=llm,
+            browser_profile=profile,
+            use_vision=grok_cfg.get("use_vision", True),
+            max_actions_per_step=cfg.get("max_actions_per_step", 3),
+            max_failures=cfg.get("max_failures", 3),
+        )
+
+        history = await asyncio.wait_for(agent.run(), timeout=timeout_s)
+        result = history.final_result()
+        return result if result else ""
+
+    except ImportError as e:
+        logger.warning(f"OpenAI SDK not available: {e}")
+        return ""
+    except Exception as e:
+        logger.error(f"Grok agent failed: {e}")
+        return ""
+
+
+# ---------------------------------------------------------------------------
 # Local agent (Ollama — DOM-only or vision)
 # ---------------------------------------------------------------------------
 
@@ -182,6 +237,10 @@ async def _run(task: str, cfg: dict) -> str:
         1. Gemini Flash with vision (fast, reliable, free tier)
         2. Local DOM-only fallback (if cloud unavailable)
 
+      "grok":
+        1. xAI Grok with vision ($25 free credits, OpenAI-compatible)
+        2. Local DOM-only fallback (if Grok unavailable)
+
       "local":
         1. Quick-extract via Playwright (if skip_quick_extract is false)
         2. Local DOM-only agent (text model)
@@ -219,6 +278,34 @@ async def _run(task: str, cfg: dict) -> str:
             logger.warning(f"Local DOM-only agent failed: {e}")
 
         return "Task could not be completed. Cloud and local fallback both failed."
+
+    # ========================
+    # GROK strategy (xAI)
+    # ========================
+    elif strategy == "grok":
+        # --- Try Grok first ---
+        try:
+            result = await _run_grok(task, cfg)
+            if result:
+                return result
+            logger.warning("Grok agent returned empty result")
+        except asyncio.TimeoutError:
+            logger.warning("Grok agent timed out")
+        except Exception as e:
+            logger.warning(f"Grok agent failed: {e}")
+
+        # --- Fall back to local DOM-only ---
+        logger.info("Falling back to local DOM-only agent...")
+        try:
+            result = await _run_local(task, cfg, use_vision=False)
+            if result:
+                return result
+        except asyncio.TimeoutError:
+            logger.warning("Local DOM-only agent timed out")
+        except Exception as e:
+            logger.warning(f"Local DOM-only agent failed: {e}")
+
+        return "Task could not be completed. Grok and local fallback both failed."
 
     # ========================
     # LOCAL strategy (offline)
@@ -274,7 +361,7 @@ async def _run(task: str, cfg: dict) -> str:
         return "Vision agent failed. Consider switching to cloud strategy."
 
     else:
-        return f"Unknown strategy: {strategy!r}. Use: cloud | local | vision"
+        return f"Unknown strategy: {strategy!r}. Use: cloud | grok | local | vision"
 
 
 def run_browser_task(task: str) -> str:
