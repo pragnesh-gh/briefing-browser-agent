@@ -1,20 +1,20 @@
-# Briefing Browser Agent
+# Local-First Browsing Agent
 
-A locally-run Python agent that combines scheduled personal briefings with interactive browser automation, delivering outputs through Telegram and the CLI.
+A Python agent I built to explore browser automation under small-GPU limits. It uses a tiered execution path: fast Playwright extraction for structured tasks, local DOM-based control when that is enough, local vision as a fallback, and optional cloud models when local performance is not reliable enough.
 
 ---
 
 ## What it does
 
-Every morning (or on demand), the agent:
+The main thing this project explores is browser task execution under hardware constraints:
 
-1. Fetches the live EUR/INR exchange rate
-2. Pulls the latest AI news from RSS feeds (TechCrunch, The Verge, VentureBeat)
-3. Summarises the news using a local LLM running on your machine
-4. Formats everything into a clean Telegram message
-5. Sends it to your Telegram chat and saves a local copy
+1. Opens a real Chromium window and runs interactive browser tasks
+2. Uses a tiered strategy instead of assuming one model or one tool path works for everything
+3. Tries fast deterministic extraction first for simple structured pages
+4. Falls back to local Ollama-based control or cloud models depending on the chosen strategy
+5. Keeps the system usable on weaker local hardware instead of designing only for ideal setups
 
-On top of the daily briefing, you can give it any browser task:
+Example tasks:
 
 ```bash
 python cli.py run --task "browser:what is the weather in Mumbai today"
@@ -22,7 +22,15 @@ python cli.py run --task "browser:find the top 3 AI news videos from this week a
 python cli.py run --task "browser:go to reuters.com and return the top headline"
 ```
 
-It opens a real Chromium window, navigates the web, and returns a result — you watch it work in real time.
+It opens a real Chromium window, navigates the web, and returns a result while you can watch the action log live.
+
+The repo also includes a smaller daily briefing pipeline built around the same local-first mindset. On demand or on schedule, it:
+
+1. Fetches the live EUR/INR exchange rate
+2. Pulls the latest AI news from RSS feeds (TechCrunch, The Verge, VentureBeat)
+3. Summarises the news using a local LLM running on your machine
+4. Formats everything into a clean Telegram message
+5. Sends it to your Telegram chat and saves a local copy
 
 ---
 
@@ -59,7 +67,7 @@ cli.py  ────────────────────────
 ## Source Layout
 
 ```
-daily-briefing-agent/
+local-first-browsing-agent/
 ├── cli.py                   Entry point — all commands live here
 ├── config.yaml              All configuration — no need to touch source code
 ├── .env                     Secrets (API keys, tokens) — never committed
